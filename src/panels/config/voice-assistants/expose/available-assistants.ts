@@ -20,6 +20,13 @@ export const getAvailableAssistants = memoizeOne(
       }
     }
 
+    if (
+      isComponentLoaded(hass.config, "google_assistant") &&
+      !showAssistants.includes("cloud.google_assistant")
+    ) {
+      showAssistants.push("cloud.google_assistant");
+    }
+
     return showAssistants;
   }
 );

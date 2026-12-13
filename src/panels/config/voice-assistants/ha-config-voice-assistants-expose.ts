@@ -39,7 +39,11 @@ import { getExtendedEntityRegistryEntries } from "../../../data/entity/entity_re
 import type { ExposeEntitySettings } from "../../../data/expose";
 import { exposeEntities, voiceAssistants } from "../../../data/expose";
 import type { GoogleEntity } from "../../../data/google_assistant";
-import { fetchCloudGoogleEntities } from "../../../data/google_assistant";
+import {
+  fetchCloudGoogleEntities,
+  fetchGoogleEntities,
+} from "../../../data/google_assistant";
+import { isComponentLoaded } from "../../../common/config/is_component_loaded";
 import { domainToName } from "../../../data/integration";
 import { showConfirmationDialog } from "../../../dialogs/generic/show-dialog-box";
 import "../../../layouts/hass-loading-screen";
@@ -436,6 +440,8 @@ export class VoiceAssistantsExpose extends LitElement {
     }
     if (this.cloudStatus?.logged_in && this.cloudStatus.prefs.google_enabled) {
       googleEntitiesProm = fetchCloudGoogleEntities(this.hass);
+    } else if (isComponentLoaded(this.hass.config, "google_assistant")) {
+      googleEntitiesProm = fetchGoogleEntities(this.hass);
     }
     const [alexaEntities, googleEntities] = await Promise.all([
       alexaEntitiesProm,

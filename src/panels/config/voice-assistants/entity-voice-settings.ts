@@ -38,7 +38,11 @@ import {
 import type { ExposeEntitySettings } from "../../../data/expose";
 import { exposeEntities, voiceAssistants } from "../../../data/expose";
 import type { GoogleEntity } from "../../../data/google_assistant";
-import { fetchCloudGoogleEntity } from "../../../data/google_assistant";
+import {
+  fetchCloudGoogleEntity,
+  fetchGoogleEntity,
+  updateGoogleEntityConfig,
+} from "../../../data/google_assistant";
 import { SubscribeMixin } from "../../../mixins/subscribe-mixin";
 import { haStyle } from "../../../resources/styles";
 import type { HomeAssistant } from "../../../types";
@@ -66,27 +70,42 @@ export class EntityVoiceSettings extends SubscribeMixin(LitElement) {
   > = {};
 
   protected willUpdate(changedProps: PropertyValues<this>) {
-    if (!isComponentLoaded(this.hass.config, "cloud")) {
+    const cloudLoaded = isComponentLoaded(this.hass.config, "cloud");
+    const googleLoaded = isComponentLoaded(this.hass.config, "google_assistant");
+    if (!cloudLoaded && !googleLoaded) {
       return;
     }
     if (changedProps.has("entityId") && this.entityId) {
       this._fetchEntities();
     }
-    if (!this.hasUpdated) {
+    if (!this.hasUpdated && cloudLoaded) {
       fetchCloudStatus(this.hass.callWS).then((status) => {
         this._cloudStatus = status;
       });
     }
   }
 
+  private get _useCloudGoogle(): boolean {
+    return (
+      this._cloudStatus?.logged_in === true &&
+      this._cloudStatus.prefs.google_enabled === true
+    );
+  }
+
   private async _fetchEntities() {
+    const cloudLoaded = isComponentLoaded(this.hass.config, "cloud");
+    const googleLoaded = isComponentLoaded(this.hass.config, "google_assistant");
+
     try {
-      const googleEntity = await fetchCloudGoogleEntity(
-        this.hass,
-        this.entityId
-      );
-      this._googleEntity = googleEntity;
-      this.requestUpdate("_googleEntity");
+      const googleEntity = this._useCloudGoogle
+        ? await fetchCloudGoogleEntity(this.hass, this.entityId)
+        : googleLoaded
+          ? await fetchGoogleEntity(this.hass, this.entityId)
+          : undefined;
+      if (googleEntity) {
+        this._googleEntity = googleEntity;
+        this.requestUpdate("_googleEntity");
+      }
     } catch (err: any) {
       if (err.code === "not_supported") {
         this._unsupported["cloud.google_assistant"] = true;
@@ -94,12 +113,14 @@ export class EntityVoiceSettings extends SubscribeMixin(LitElement) {
       }
     }
 
-    try {
-      await fetchCloudAlexaEntity(this.hass, this.entityId);
-    } catch (err: any) {
-      if (err.code === "not_supported") {
-        this._unsupported["cloud.alexa"] = true;
-        this.requestUpdate("_unsupported");
+    if (cloudLoaded) {
+      try {
+        await fetchCloudAlexaEntity(this.hass, this.entityId);
+      } catch (err: any) {
+        if (err.code === "not_supported") {
+          this._unsupported["cloud.alexa"] = true;
+          this.requestUpdate("_unsupported");
+        }
       }
     }
   }
@@ -122,9 +143,12 @@ export class EntityVoiceSettings extends SubscribeMixin(LitElement) {
   );
 
   protected render() {
-    const googleEnabled =
+    const googleCloudEnabled =
       this._cloudStatus?.logged_in === true &&
       this._cloudStatus.prefs.google_enabled === true;
+    const googleEnabled =
+      googleCloudEnabled ||
+      isComponentLoaded(this.hass.config, "google_assistant");
 
     const alexaEnabled =
       this._cloudStatus?.logged_in === true &&
@@ -139,7 +163,7 @@ export class EntityVoiceSettings extends SubscribeMixin(LitElement) {
         (this._cloudStatus as CloudStatusLoggedIn).alexa_entities
       );
     const googleManual =
-      googleEnabled &&
+      googleCloudEnabled &&
       !isEmptyEntityDomainFilter(
         (this._cloudStatus as CloudStatusLoggedIn).google_entities
       );
@@ -385,11 +409,19 @@ export class EntityVoiceSettings extends SubscribeMixin(LitElement) {
 
   private async _2faChanged(ev) {
     try {
-      await updateCloudGoogleEntityConfig(
-        this.hass,
-        this.entityId,
-        !ev.target.checked
-      );
+      if (this._useCloudGoogle) {
+        await updateCloudGoogleEntityConfig(
+          this.hass,
+          this.entityId,
+          !ev.target.checked
+        );
+      } else {
+        await updateGoogleEntityConfig(
+          this.hass,
+          this.entityId,
+          !ev.target.checked
+        );
+      }
     } catch (_err) {
       ev.target.checked = !ev.target.checked;
     }
